@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>To 小宇</title>
+    <style>
+        /* --- 基础样式 --- */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body, html {
+            width: 100%; height: 100%;
+            background-color: #000000;
+            overflow: hidden;
+            font-family: "Songti SC", "SimSun", serif;
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0; left: 0;
+            z-index: 1;
+        }
+
+        /* --- UI 层 --- */
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .hint-text {
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 14px;
+            letter-spacing: 2px;
+            margin-top: 120px;
+            animation: breathe 2s infinite ease-in-out;
+            transition: opacity 1s;
+        }
+
+        .main-content {
+            position: absolute;
+            top: 45%;
+            width: 100%;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 3s ease;
+            transform: translateY(20px);
+        }
+        .main-content.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        
+        .name-text {
+            color: #fff;
+            font-size: 32px;
+            font-weight: bold;
+            letter-spacing: 8px;
+            margin-bottom: 15px;
+            text-shadow: 0 0 15px rgba(255, 255, 255, 0.6);
+        }
+
+        .message-text {
+            color: #e0e0e0;
+            font-size: 16px;
+            letter-spacing: 4px;
+            font-weight: 300;
+        }
+
+        /* --- 彩蛋按钮 --- */
+        .moon-btn {
+            position: absolute;
+            bottom: 12%;
+            width: 40px;
+            height: 40px;
+            background: #fdfd96;
+            border-radius: 50%;
+            box-shadow: 0 0 25px rgba(253, 253, 150, 0.5);
+            opacity: 0;
+            pointer-events: auto;
+            cursor: pointer;
+            transition: opacity 2s;
+            display: none;
+        }
+
+        /* --- 弹窗 --- */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 100;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.5s;
+            backdrop-filter: blur(5px);
+        }
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .photo-card {
+            background: #fff;
+            padding: 12px 12px 35px 12px;
+            width: 85%;
+            max-width: 320px;
+            transform: rotate(-3deg);
+            box-shadow: 0 0 30px rgba(0,0,0,0.6);
+            text-align: center;
+            border-radius: 4px;
+        }
+        .photo-card img {
+            width: 100%;
+            border-radius: 2px;
+            margin-bottom: 15px;
+            display: block;
+        }
+        .photo-card p {
+            font-family: cursive;
+            color: #444;
+            font-size: 15px;
+            letter-spacing: 1px;
+        }
+
+        @keyframes breathe {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 0.8; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 音乐：选用了更长、更有层次感的曲子 -->
+    <audio id="bgm" loop preload="auto">
+        <source src="https://cdn.pixabay.com/download/audio/2022/11/22/audio_febc508520.mp3" type="audio/mpeg">
+    </audio>
+
+    <canvas id="canvas"></canvas>
+
+    <div id="ui-layer">
+        <div class="hint-text" id="hint">戴上耳机，点击屏幕开启惊喜</div>
+        
+        <div class="main-content" id="final-text">
+            <div class="name-text">小宇</div>
+            <div class="message-text">很高兴认识你</div>
+        </div>
+
+        <div class="moon-btn" id="moon"></div>
+    </div>
+
+    <div class="modal-overlay" id="modal">
+        <div class="photo-card">
+            <img src="https://images.unsplash.com/photo-1516035069371-29a1b244cc32?q=80&w=600&auto=format&fit=crop" alt="Camera">
+            <p>这一刻的浪漫<br>只属于你</p>
+        </div>
+    </div>
+
+    <script>
+        // --- 配置参数 ---
+        const CONFIG = {
+            particleCount: 1200,    // 总粒子数
+            flowerSize: 0.25,       // 花朵大小比例
+            butterflySize: 0.04,    // 蝴蝶大小比例
+            flightSpeed: 0.0015,    // 飞行速度
+            duration: 20000         // 动画总时长 20秒
+        };
+
+        const CANVAS = document.getElementById('canvas');
+        const CTX = CANVAS.getContext('2d');
+        let width, height;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            CANVAS.width = width;
+            CANVAS.height = height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- 粒子类 ---
+        class Particle {
+            constructor(role) {
+                this.role = role; // 'flower', 'butterfly', 'bg'
+                this.reset();
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+            }
+
+            reset() {
+                this.targetX = 0;
+                this.targetY = 0;
+                this.size = Math.random() * 1.5 + 0.5;
+                this.alpha = Math.random();
+                this.blinkSpeed = 0.01 + Math.random() * 0.02;
+                
+                // 颜色初始化
+                if (this.role === 'flower') {
+                    // 红色/粉色系，带一点绿色叶子逻辑
+                    this.baseColor = { r: 255, g: 100, b: 150 }; 
+                } else if (this.role === 'butterfly') {
+                    // 梦幻蓝/青色
+                    this.baseColor = { r: 100, g: 200, b: 255 };
+                } else {
+                    // 背景星光
+                    this.baseColor = { r: 255, g: 255, b: 255 };
+                }
+                this.color = `rgba(${this.baseColor.r}, ${this.baseColor.g}, ${this.baseColor.b}, ${this.alpha})`;
+            }
+
+            update(time, step) {
+                // 1. 背景粒子：永远在飘动闪烁
+                if (this.role === 'bg') {
+                    this.y -= 0.2; // 缓慢上升
+                    if (this.y < 0) this.y = height;
+                    this.alpha += Math.sin(time * this.blinkSpeed) * 0.01;
+                    this.color = `rgba(255, 255, 255, ${Math.abs(this.alpha) * 0.5})`;
+                    return;
+                }
+
+                // 2. 核心动画逻辑
+                if (step === 'GATHER' || step === 'SHOW') {
+                    // 缓动飞向目标
+                    this.x += (this.targetX - this.x) * 0.05;
+                    this.y += (this.targetY - this.y) * 0.05;
+                    
+                    // 增加一点有机扰动 (不那么死板)
+                    this.x += Math.sin(time * 0.005 + this.y) * 0.2;
+                    this.y += Math.cos(time * 0.005 + this.x) * 0.2;
+
+                    // 颜色处理
+                    if (this.role === 'flower') {
+                        // 花朵粒子带一点呼吸感
+                        const breathe = Math.sin(time * 0.002) * 0.1 + 0.9;
+                        this.color = `rgba(${this.baseColor.r}, ${this.baseColor.g}, ${this.baseColor.b}, 0.8)`;
+                    } else if (this.role === 'butterfly') {
+                         this.color = `rgba(${this.baseColor.r}, ${this.baseColor.g}, ${this.baseColor.b}, 1)`;
+                    }
+                } else if (step === 'GALAXY') {
+                    // 散开
+                    this.x += (Math.random() - 0.5) * 2;
+                    this.y += (Math.random() - 0.5) * 2;
+                    this.color = `rgba(255, 255, 255, ${Math.random() * 0.5})`;
+                }
+            }
+
+            draw() {
+                CTX.beginPath();
+                CTX.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                CTX.fillStyle = this.color;
+                CTX.fill();
+            }
+        }
+
+        // --- 初始化粒子系统 ---
+        const particles = [];
+        // 分配角色：60%花朵，20%蝴蝶，20%背景
+        for (let i = 0; i < CONFIG.particleCount; i++) {
+            let role = 'bg';
+            if (i < CONFIG.particleCount * 0.6) role = 'flower';
+            else if (i < CONFIG.particleCount * 0.8) role = 'butterfly';
+            
+            particles.push(new Particle(role));
+        }
+
+        // --- 形状数学公式 ---
+        
+        // 1. 玫瑰花 (含叶子逻辑)
+        function updateFlowerTargets(time) {
+            const flowerParticles = particles.filter(p => p.role === 'flower');
+            const total = flowerParticles.length;
+            
+            flowerParticles.forEach((p, i) => {
+                // 玫瑰曲线 r = cos(k * theta)
+                const theta = (Math.PI * 2 * i) / total * 20; // 多圈
+                const k = 4;
+                let r = Math.sin(k * theta) * Math.min(width, height) * CONFIG.flowerSize;
+                
+                // 颜色逻辑：根据角度判断是花瓣还是叶子
+                // 这里简单模拟：靠近中心的做花蕊，外围做花瓣
+                // 为了视觉美感，我们做一个渐变红
+                
+                // 坐标转换
+                p.targetX = width / 2 + r * Math.cos(theta);
+                p.targetY = height / 2 + r * Math.sin(theta) - 30; // 居中稍上
+                
+                // 简单的叶子模拟：利用部分粒子在下方构建
+                if (i % 20 === 0) {
+                     p.targetY += 100; // 茎
+                     p.targetX += Math.sin(p.targetY * 0.05) * 10;
+                     p.baseColor = {r: 100, g: 200, b: 100}; // 绿色
+                } else {
+                     p.baseColor = {r: 255, g: 50 + Math.random()*100, b: 100 + Math.random()*100}; // 粉红渐变
+                }
+            });
+        }
+
+        // 2. 飞舞的蝴蝶 (核心难点)
+        function updateButterflyTargets(time) {
+            const butterflyParticles = particles.filter(p => p.role === 'butterfly');
+            const total = butterflyParticles.length;
+            
+            // 蝴蝶整体的飞行轨迹 (绕着花朵飞)
+            // 轨迹是一个椭圆 + 垂直波动
+            const flyTime = time * CONFIG.flightSpeed;
+            const flightCx = width / 2 + Math.cos(flyTime) * (width * 0.25);
+            const flightCy = height / 2 + Math.sin(flyTime * 2) * (height * 0.1) - 50;
+            
+            // 翅膀扇动系数 (正弦波)
+            const wingFlap = Math.abs(Math.sin(time * 0.01));
+
+            butterflyParticles.forEach((p, i) => {
+                // 蝴蝶形状公式
+                const t = (Math.PI * 12 * i) / total; 
+                const e = 2.71828;
+                const size = Math.min(width, height) * CONFIG.butterflySize;
+                
+                // 原始形状
+                const factor = (Math.pow(e, Math.cos(t)) - 2 * Math.cos(4 * t) - Math.pow(Math.sin(t / 12), 5));
+                
+                // 应用翅膀扇动 (X轴压缩)
+                let localX = size * Math.sin(t) * factor * wingFlap; // 乘以 wingFlap 实现扇动
+                let localY = -size * Math.cos(t) * factor;
+
+                // 旋转蝴蝶 (让它头朝前)
+                // 简单处理：随位置略微倾斜
+                
+                p.targetX = flightCx + localX;
+                p.targetY = flightCy + localY;
+            });
+        }
+
+        // --- 动画循环 ---
+        let step = 'IDLE'; // IDLE -> GATHER -> SHOW (花+蝶) -> GALAXY
+        let startTime = 0;
+
+        function animate() {
+            const now = Date.now();
+            
+            // 拖尾效果 (让移动有轨迹)
+            CTX.fillStyle = 'rgba(0, 0, 0, 0.1)'; 
+            CTX.fillRect(0, 0, width, height);
+
+            // 更新目标点
+            if (step === 'SHOW') {
+                const elapsed = now - startTime;
+                updateFlowerTargets(elapsed);
+                updateButterflyTargets(elapsed);
+
+                // 时间控制：20秒后结束
+                if (elapsed > CONFIG.duration) {
+                    step = 'GALAXY';
+                    showFinalText();
+                }
+            }
+
+            // 绘制所有粒子
+            particles.forEach(p => {
+                p.update(now, step);
+                p.draw();
+            });
+
+            // 待机时的呼吸光点
+            if (step === 'IDLE') {
+                const breathe = 1 + Math.sin(now / 300) * 0.2;
+                CTX.beginPath();
+                CTX.arc(width/2, height/2, 4 * breathe, 0, Math.PI * 2);
+                CTX.fillStyle = '#fff';
+                CTX.shadowBlur = 20;
+                CTX.shadowColor = '#fff';
+                CTX.fill();
+                CTX.shadowBlur = 0;
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // --- 交互与流程 ---
+        const hint = document.getElementById('hint');
+        const finalText = document.getElementById('final-text');
+        const moonBtn = document.getElementById('moon');
+        const modal = document.getElementById('modal');
+        const bgm = document.getElementById('bgm');
+
+        function startShow() {
+            if (step !== 'IDLE') return;
+            
+            bgm.play().catch(() => {});
+            hint.style.opacity = 0;
+            
+            startTime = Date.now();
+            step = 'SHOW'; // 直接进入主秀，因为粒子update里有缓动，会自动从随机位置聚拢
+        }
+
+        function showFinalText() {
+            finalText.classList.add('show');
+            setTimeout(() => {
+                moonBtn.style.display = 'block';
+                setTimeout(() => moonBtn.style.opacity = 1, 100);
+            }, 3000);
+        }
+
+        // 事件绑定
+        document.body.addEventListener('click', (e) => {
+            if (e.target.closest('#moon') || e.target.closest('#modal')) return;
+            startShow();
+        });
+        document.body.addEventListener('touchstart', (e) => {
+            if (e.target.closest('#moon') || e.target.closest('#modal')) return;
+            startShow();
+        }, { passive: true });
+
+        moonBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            modal.classList.add('active');
+        });
+        modal.addEventListener('click', () => {
+            modal.classList.remove('active');
+        });
+
+        // 启动
+        animate();
+
+    </script>
+</body>
+</html>
